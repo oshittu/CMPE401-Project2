@@ -43,5 +43,9 @@ For the baseline runs, I executed both official Keras examples end-to-end in Goo
 * **Final Validation Loss (MSE, Epoch 10)**: `[INSERT val_loss]`
 * **Observation**: Both training and validation MSE dropped smoothly across all 10 epochs without diverging, showing no signs of overfitting. Looking at the sample validation plots, the LSTM tracks multi-hour temperature trends pretty well overall, though it slightly lags behind on sharp temperature peaks.
 
-![LSTM Baseline Loss Curve](path/to/baseline_loss.png)
-![LSTM Baseline Sample Predictions](path/to/baseline_predictions.png)
+<img src="loss.png" alt="LSTM Baseline Loss Curve" width="400">
+<img src="prediction1.png" alt="LSTM Baseline Sample Prediction 1" width="200">
+<img src="prediction2.png" alt="LSTM Baseline Sample Prediction 2" width="200">
+<img src="prediction3.png" alt="LSTM Baseline Sample Prediction 3" width="200">
+<img src="prediction4.png" alt="LSTM Baseline Sample Prediction 4" width="200">
+<img src="prediction5.png" alt="LSTM Baseline Sample Prediction 5" width="200">
