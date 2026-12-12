@@ -88,5 +88,71 @@ I will be choosing the FordA dataset, and I aim to apply the following modificat
    * A head_size of 256 across 4 heads is oversized for a single-channel sensor signal (shape: (500, 1)). Shrinking head_size to 64 cuts unnecessary parameter bloat and helps the smaller network generalize faster.
   
 So let's get into it! 
--- 
+
+### Experimental Results Comparison
 I ran my model (see Tomi timeseries_classification_transformer.ipynb)
+<img src="forda_improved_curves.png" alt="FordA Improved Curvers" width="750">
+
+| Experiment | Trainable Params | Epochs Run | Training Time | Test Loss | Test Accuracy |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Baseline (Task 1)** | 29,258 | 11 | — | 0.6931 | 51.59% |
+| **Mod 1: Higher LR (`1e-3`)** | 29,258 | 22 | 394.5 s | 0.6927 | 51.59% |
+| **Mod 2: + Fewer Blocks (`2`)** | 14,886 | 18 | 165.1 s | 0.6927 | 51.59% |
+| **Mod 3: + Smaller Head Size (`64`)** | **4,134** | 18 | **84.2 s** | **0.6927** | **51.59%** |
+
+### Key Takeaways & Conclusion
+
+* **Efficiency Improved Dramatically, But Accuracy Stayed Locked at Majority-Class Guessing**:
+  * Cutting the encoder stack from 4 blocks to 2 and shrinking `head_size` from `256` to `64` reduced total trainable parameters by **85.9%** (`29,258` $\rightarrow$ `4,134`) and cut training runtime nearly **4.7×** (`394.5 s` $\rightarrow$ `84.2 s`) with zero degradation in test loss (`0.6927`).
+  * However, test accuracy remained completely unchanged at **51.59%** across all three runs—meaning the classifier is still predicting the majority class (`51.59%` of the test set) rather than separating the two engine states.
+* **What the Training Curves Show**:
+  * Looking at the loss and accuracy curves for the final model (Mod 3), validation loss stays flat around `~0.6934` ($\approx \ln(2)$) while training loss fluctuates noisily within a tiny band (`0.6926–0.6931`), and validation accuracy stays flat at `50.2%` across all 18 epochs before `EarlyStopping` halts the run.
+* **Why Hyperparameter Tuning Alone Didn't Fix Convergence**:
+  * Even with a higher learning rate (`1e-3`), fewer blocks, and smaller heads, a pure Transformer trained from scratch on only 3,601 univariate sequences struggles without **learning-rate warmup** or **positional encoding** (since `GlobalAveragePooling1D` over self-attention without positional embeddings discards temporal order). Simply scaling down model width and depth made training much faster and lighter, but structural additions (such as positional encodings, a learning-rate warmup schedule, or convolutional feature extraction) are needed to actually push accuracy past the binary guessing threshold.
+
+---
+ 
+## Task 3: Master Benchmark Summary & Reflection
+
+### Cross-Task Benchmark Comparison
+
+| Task & Problem Type | Dataset | Model Variant | Trainable Params | Epochs / Runtime | Primary Test / Val Metric |
+| :--- | :--- | :--- | :---: | :---: | :--- |
+| **Task 1 — Classification** | `FordA` (Univariate) | Baseline Transformer (`4` blocks, `head=256`, `lr=1e-4`) | 29,258 | 11 / — | **51.59%** Test Acc (`0.6931` Loss) |
+| **Task 2 — Classification** | `FordA` (Univariate) | Mod 1 Transformer (`lr=1e-3`) | 29,258 | 22 / 394.5 s | **51.59%** Test Acc (`0.6927` Loss) |
+| **Task 2 — Classification** | `FordA` (Univariate) | Mod 2 Transformer (`2` blocks, `lr=1e-3`) | 14,886 | 18 / 165.1 s | **51.59%** Test Acc (`0.6927` Loss) |
+| **Task 2 — Classification** | `FordA` (Univariate) | Mod 3 Transformer (`2` blocks, `head=64`, `lr=1e-3`) | **4,134** | **18 / 84.2 s** | **51.59%** Test Acc (`0.6927` Loss) |
+| **Task 1 — Forecasting** | `Jena Climate` (Multivariate) | Baseline `LSTM(32)` (`120` steps $\rightarrow$ `+12h`) | ~5,153 | 10 / — | **`0.1313`** Val MSE (`0.0990 ` Train MSE) |
+
+### Project Reflection: Transformer vs. LSTM on Time-Series Data
+
+* **Inductive Bias Matters on Small Time-Series Datasets:**
+  * Even after reducing the `FordA` Transformer by **85.9%** (`29,258` $\rightarrow$ `4,134` parameters) and cutting training time nearly **4.7×**, accuracy stayed locked at **51.59%** (majority-class guessing). Because self-attention lacks built-in recurrence or positional embeddings in the baseline architecture, training a pure Transformer from scratch on 3,601 univariate sequences without learning-rate warmup struggles to capture sequential order.
+  * By contrast, the compact single-layer **`LSTM(32)`** on `Jena Climate` converged smoothly within 10 epochs. Recurrent gating naturally preserves step-by-step temporal ordering, making LSTMs much easier to optimize out of the box on moderate-sized continuous time-series data.
+* **Efficiency vs. Convergence Trade-Off:**
+  * Tuning depth (`4` $\rightarrow$ `2` blocks) and attention width (`head_size` `256` $\rightarrow$ `64`) solved the computational bloat of the baseline Transformer, bringing its parameter count down to roughly match the lightweight `LSTM(32)` (`4,134` vs. `~5,153` parameters).
+  * However, fixing accuracy on `FordA` requires architectural changes—such as adding positional encodings, a learning-rate warmup schedule, or 1D convolutional front-ends—rather than hyperparameter scaling alone.
+* **Task Formulation Differences:**
+  * Classification (`FordA`) compresses an entire 500-step window into a single binary decision via global pooling, which is sensitive to class balance and optimization plateaus. Forecasting (`Jena Climate`) gets dense continuous feedback at every window step via MSE, resulting in smoother gradient updates and predictable convergence.
+ 
+---
+
+## Task 4: Project Questions & Takeaways
+
+### 1. Which model did you find easier to understand and why?
+Between the two, I found the **LSTM forecasting model** on the Jena Climate dataset much easier to understand. 
+
+* **Intuitive flow:** The LSTM processes weather readings one hour at a time—passing forward what is worth remembering and forgetting what isn't—which matches how we naturally think about time moving forward. Plus, the code itself is super straightforward: just a single `LSTM(32)` layer feeding into one `Dense(1)` output to predict a single temperature number 12 hours ahead.
+* **Why the Transformer felt trickier:** Even though the idea of looking at the whole sequence at once makes sense conceptually, the actual Keras implementation has a lot more moving parts stacked together (4 encoder blocks, multi-head self-attention, residual connections, layer normalization, global pooling, and an MLP head). Trying to trace how a 500-step sensor reading turns into a binary pass/fail label through all those projections is a bit less intuitive at first glance.
+
+---
+
+### 2. What improvement did you try, and what did you learn from it?
+Since the baseline `FordA` Transformer got stuck at **51.59% accuracy** (`0.6931` loss) and stopped early at Epoch 11, I tried three incremental changes to help it train better and faster:
+1. **Increased the learning rate** (`1e-4` --> `1e-3`) and bumped `EarlyStopping` patience from `10` to `15` so the model had more room to get past the starting plateau.
+2. **Cut the number of Transformer blocks in half** (`4` --> `2`) since the dataset is relatively small (`3,601` training sequences).
+3. **Shrunk the attention head size** (`256` --> `64`) so the model wasn't oversized for a single-sensor (`univariate`) signal.
+
+**What I learned:**
+* **Smaller models train way faster without losing performance:** Cutting the blocks and head size dropped the parameter count by nearly **86%** (`29,258` --> `4,134`) and sped up training almost **4.7×** (`394.5 s` --> `84.2 s`), while keeping the exact same test results (`0.6927` loss).
+* **Hyperparameter tweaks alone don't always fix convergence:** Even with a higher learning rate and a lighter architecture, accuracy stayed flat at **51.59%** (basically guessing the majority class). That taught me that on a small time-series dataset, simply shrinking layers or raising the learning rate isn't enough—a Transformer needs structural help like **positional encodings** (so it doesn't lose track of time order) or a **learning-rate warmup schedule** to actually break out of a flat loss plateau.
