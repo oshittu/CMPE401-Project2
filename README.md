@@ -1,4 +1,4 @@
-# CMPE 401 — Project 2: Time-Series Modelling Benchmark
+# CMPE 401 Project 2: Time-Series Modelling Benchmark
 Through this project I aim to understand and organize time series modelling benchmarks for classification and forecasting, by exploring two Keras (Keras is a Python library for deep learning applications) time-series: 
 1. Transformer Classification
 2. LSTM Forecasting
